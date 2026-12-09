@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rtabmap-fix"
+version = "0.1.0"
+description = "Local MCP and agent workflow for RTAB-Map/OctoMap repair and route evidence"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["mcp>=1.13,<2", "numpy>=1.24,<3", "scipy>=1.10,<2"]
+
+[project.optional-dependencies]
+test = ["pytest>=7,<10"]
+
+[project.scripts]
+rtabmap-fix = "rtabmap_fix.server:main"
+
+[tool.setuptools]
+packages = ["rtabmap_fix"]

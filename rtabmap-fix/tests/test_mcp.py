@@ -1,0 +1,51 @@
+import asyncio
+from pathlib import Path
+import sys
+
+from mcp import ClientSession,StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from examples.make_demo import generate
+from rtabmap_fix.common import json_read
+
+
+def test_stdio_tool_round_trip(tmp_path):
+    workspace=tmp_path/'workspace'
+    generate(workspace)
+    (workspace/'outside.ply').symlink_to(tmp_path/'outside.ply')
+    (tmp_path/'outside.ply').write_bytes((workspace/'base.ply').read_bytes())
+    project=Path(__file__).resolve().parents[1]
+
+    async def run():
+        config=StdioServerParameters(command=sys.executable,
+            args=['-m','rtabmap_fix.server','--root',str(workspace)],cwd=str(project))
+        async with stdio_client(config) as (reader,writer), ClientSession(reader,writer) as session:
+            await session.initialize()
+            entries = {t.name:t for t in (await session.list_tools()).tools}
+            assert len(entries)==10
+            assert entries['octomap_inspect'].annotations.readOnlyHint
+            async def call(name,params,error=False):
+                result=await session.call_tool(name,params)
+                assert result.isError==error, result.content
+                return result.structuredContent
+
+            cloud_args=json_read(workspace/'cloud-input.json')
+            preview=await call('cloud_supplement',cloud_args)
+            assert preview['added_points']==90
+            await call('cloud_supplement',{**cloud_args,'output':'combined.ply'})
+            await call('cloud_supplement',{**cloud_args,'output':'combined.ply'},error=True)
+            await call('cloud_inspect',{'ply':'outside.ply'},error=True)
+            cut=await call('cloud_remove_regions',{'ply':'combined.ply','output':'cut.ply',
+                'regions_m':[[[2.75,-.01,-.01],[3.1,1.,.1]]],
+                'protected_regions_m':[[[2.79,-.01,-.01],[2.81,1.,.01]]]})
+            assert cut['removed_points']==9
+            patched=await call('octomap_apply_patch',{'bt':'flat.bt','spec_json':'edit.json','output':'edited.bt'})
+            assert patched['readback_matches']
+            readback=await call('octomap_inspect',{'bt':'edited.bt','keys':[[15,7,1],[14,7,1]]})
+            assert [cell['state'] for cell in readback['cells']]==['unknown','free']
+            for mode,success in [('direct',True),('detour',False)]:
+                audit=await call('navigation_audit',{'map_file':'flat.bt','config_file':'jie_3d.yaml',
+                    'route_plan_json':'routes.json','planner_receipt_json':f'receipt-{mode}.json'})
+                assert audit['all_passed']==success
+
+    asyncio.run(asyncio.wait_for(run(), 20))

@@ -1,0 +1,107 @@
+# RTAB-Map Fix
+
+`rtabmap-fix/` 提供可安装的本地 MCP 和一份 Agent Skill。工作流覆盖多会话回环诊断、底图加补片、局部校直和重影清理、OctoMap 门洞与踏面修订、指定楼梯的离线路线验收。适用于新场景，输入由任务提供。
+
+## 安装与接入
+
+需要 Python 3.10+。建议把代码与数据工作区分开，工作区可使用任意已有目录。
+
+```bash
+cd rtabmap-fix
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+```
+
+支持本地 stdio 的 MCP 客户端可使用下列配置。把命令与工作区换成你的绝对路径。相对文件名基于 `--root`，新文件的父目录需要先建好。终端可用同一命令启动 stdio 服务。
+
+```json
+{
+  "mcpServers": {
+    "rtabmap_fix": {
+      "command": "/ABS/rtabmap-fix/.venv/bin/rtabmap-fix",
+      "args": ["--root", "/ABS/map-workspace"]
+    }
+  }
+}
+```
+
+将整个 `rtabmap-fix` 目录（可省略 `.venv` 和缓存）复制或链接到客户端的技能目录，例如 Codex 的 `~/.agents/skills/rtabmap-fix` 或 Claude Code 的 `~/.claude/skills/rtabmap-fix`。阅读 [SKILL.md](SKILL.md) 或直接把这个目录交给另一个智能体。MCP 可独立使用，Skill 也能配合现有地图工具执行。
+
+## MCP 工具
+
+| 工具 | 输入和产出 |
+| --- | --- |
+| `rtabmap_inspect_database` | 查看 RTAB-Map SQLite 会话、正节点连通、候选节点对及边类型。原生回环估计和优化由匹配版本的 RTAB-Map 执行 |
+| `cloud_inspect` | PLY 点数、属性、边界、哈希 |
+| `cloud_fit_landmarks` | 对应点拟合刚体变换，支持留出对照 |
+| `cloud_supplement` | 在基准坐标系给定的缺失区内选择补片，保护指定区域，预览双向重叠残差及去重结果，或写新 PLY |
+| `cloud_move_region` | 局部刚性移点和法向处理，保留区域外几何 |
+| `cloud_remove_regions` | 预览或移除选区重影，支持保护区 |
+| `octomap_inspect` | 二进制 `.bt` 状态查询和哈希 |
+| `octomap_voxelize` | 从点云生成占据层，未观测空间保留未知 |
+| `octomap_apply_patch` | 逐体素、带原图哈希和证据的三态编辑，回读核对完整差值。省略 `output` 时预览 |
+| `navigation_audit` | 校对地图和参数哈希、起终点、按顺序经过的三维门区、禁区和步长 |
+
+PLY 接受 vertex-only v1.0 ASCII 或二进制标量属性，支持 RGB 等逐点属性。两份 PLY 用同一属性结构。输出为二进制小端 PLY，编辑坐标需要浮点属性。OctoMap 工具支持 `OcTree .bt`，使用米及有符号最细网格键。`.ot` 概率树、彩色八叉树和闭环图优化使用相应原生工具。
+
+## 从空工作目录运行样例
+
+```bash
+.venv/bin/python -m examples.make_demo /ABS/map-workspace
+```
+
+从仓库里的 `rtabmap-fix/` 目录运行此命令。样例生成合成 PLY、OctoMap、逐格补丁、路线计划、规划参数和两份合成回包。用下面三次调用练习，文件名相对工作区。
+
+1. `cloud_supplement` 传 `base.ply`、`extra.ply`，变换取 `cloud-input.json` 的 `source_to_base`。用文件其余参数预览，查看 `added_points` 后追加 `output` 写新图。
+2. `octomap_apply_patch` 传 `flat.bt` 和 `edit.json`，省略输出预览，另存 `flat-candidate.bt` 后用 `octomap_inspect` 查补丁键。
+3. `navigation_audit` 用 `flat.bt`、`jie_3d.yaml`、`routes.json`，分别读 `receipt-direct.json` 与 `receipt-detour.json`。前者通过，后者因绕过必经区失败。实际工程按 [OctoMap 与跨层验收](references/octomap.md) 将侧门、半层平台和楼梯分别设为必经区。
+
+### 在脚本中直接调用
+
+以下示例从仓库的 `rtabmap-fix/` 目录运行，且已生成上述工作区。它对真实数据和合成数据使用同一实现。
+
+```bash
+.venv/bin/python - /ABS/map-workspace <<'PYTHON'
+from pathlib import Path
+import sys
+from rtabmap_fix.cloud import merge_cloud
+from rtabmap_fix.common import json_read
+from rtabmap_fix.octree import patch_bt
+from rtabmap_fix.routes import audit_routes
+
+work = Path(sys.argv[1])
+c = json_read(work / "cloud-input.json")
+print(merge_cloud(work / c["base"], work / c["patch"], work / "joined.ply",
+                  c["source_to_base"], c["add_region_m"], c["min_distance_m"],
+                  reference_bounds=c["overlap_region_m"]))
+print(patch_bt(work / "flat.bt", work / "flat-candidate.bt",
+               json_read(work / "edit.json")))
+print(audit_routes(work / "flat.bt", work / "jie_3d.yaml",
+                   json_read(work / "routes.json"), json_read(work / "receipt-direct.json")))
+PYTHON
+```
+
+## 采集真实的离线规划结果
+
+`jie3d_capture` 使用已经安装、支持 `require_matching_request_stamp` 的 Jie 3D ROS 2 节点。先加载目标机器的 ROS 2 和工作区环境，再在工具目录执行。使用已安装 NumPy 的 ROS Python，或用 `--system-site-packages` 虚拟环境并验证能够导入 ROS 消息。捕获器运行独立进程，绑定本机 ROS 域和随机话题，发布 OctoMap、手动起点和测试目标，记录匹配请求时间戳的 Path。
+
+```bash
+python3 -m rtabmap_fix.jie3d_capture \
+  --planner /ABS/install/octo_planner/lib/octo_planner/jie_path_node \
+  --map /ABS/map-workspace/flat.bt --config /ABS/map-workspace/jie_3d.yaml \
+  --plan /ABS/map-workspace/routes.json --output /ABS/map-workspace/native-receipt.json \
+  --domain 162
+```
+
+Jie 3D 安装可用 `ros2 pkg prefix octo_planner` 定位二进制。目标构建需要发布对应坐标系的可通行层 Marker，、提供 `/jie_path_node/get_meta`，并用 Path 的 header 保留同一次 PointStamped 请求时间戳，相关话题须兼容 transient-local QoS。目标规划器的原始回包包含二进制摘要与每条请求状态，应随验收报告归档。
+
+其他规划器可由自己的适配器提供相同回包结构。按实际运行的地图和参数计算 SHA-256，记录 `frame`、`planner`、`map_sha256`、`config_sha256` 与 `routes`。每个路线 ID 对应原始 XYZ 数组，失败用空列表或 null。审计检查导出的路线几何和输入一致性，碰撞与脚下支撑由目标规划器检查，冷启动定位与现场通行另留证。
+
+## 验证
+
+```bash
+.venv/bin/python -m pip install '.[test]'
+.venv/bin/python -m pytest -q
+```
+
+本目录包含合成验收数据生成器和试验代码，可在其他环境复跑。地图修复方法见 [点云与定位库](references/rtabmap.md) 和 [OctoMap 与跨层验收](references/octomap.md)。实现使用 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) 和 [Agent Skills 文件规范](https://agentskills.io/specification)。

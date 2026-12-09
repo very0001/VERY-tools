@@ -1,0 +1,42 @@
+<evaluation>
+  <qa_pair>
+    <question>在独立样例工作区查看 base.ply，确认有颜色属性后只返回顶点数。</question>
+    <answer>180</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>对比合成底图和补录图的哈希与 XYZ 边界。补录图采用更大的 X 坐标，最小 X 相对底图平移了几米？</question>
+    <answer>1</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>按 cloud-input.json 预览补图。重叠区去重以及新增区裁剪后具体增加多少顶点？</question>
+    <answer>90</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>先看 octomap_inspect 的分辨率，再查 flat.bt 的键 [14,7,1]，返回其状态。</question>
+    <answer>free</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>查看 flat.bt 内 edit.json 指定的门洞键，对比补丁前后语义。预览会把占据体素改成什么状态？</question>
+    <answer>unknown</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>预览 edit.json 并校验原图哈希。报告显示预计修改几个最细分辨率体素？</question>
+    <answer>1</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>读取 routes.json 和 receipt-direct.json，核对地图与参数，再返回通过路线数。</question>
+    <answer>1</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>使用同一地图和端点审计 receipt-detour.json。该路线为什么未通过？返回审计原因代码。</question>
+    <answer>misses_ordered_stair_or_door_gate</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>对比直接和绕行回包，两个回包用同一张图和起终点。只有哪份文件能作为必经区通过证据？</question>
+    <answer>receipt-direct.json</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>绕行用例端点和最大段长均通过，必经区却未命中。返回 ordered_gates_visited 的值。</question>
+    <answer>0</answer>
+  </qa_pair>
+</evaluation>
