@@ -4,7 +4,7 @@
 
 ## 安装与接入
 
-需要 Python 3.10+。建议把代码与数据工作区分开，工作区可使用任意已有目录。
+需要 Python 3.10+。Ubuntu / Debian 如果缺少 `venv` 或 `ensurepip`，先安装与当前 Python 版本匹配的 `python3-venv` 软件包。建议把代码与数据工作区分开，工作区可使用任意已有目录。
 
 ```bash
 cd rtabmap-fix
