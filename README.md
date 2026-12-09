@@ -11,6 +11,7 @@
 | 分支 | 内容 | 入口 |
 | --- | --- | --- |
 | `mcp` | 本地桌面 MCP、快速动作批次、窗口与输入状态处理 | [VERY Computer Use](https://github.com/very0001/VERY-tools/tree/mcp/VERY-computer-use) |
+| `mcp` | RTAB-Map 点云局部修复、OctoMap 体素编辑与三维路线验收 | [rtabmap-fix](https://github.com/very0001/VERY-tools/tree/mcp/rtabmap-fix) |
 | `ros2` | ROS 2 项目结构、模块契约、部署与验收规范 | [ros2-project-development](https://github.com/very0001/VERY-tools/tree/ros2/ros2-project-development) |
 | `academic` | 学术报告、答辩 PPT 与 Word 文档整理 | [学术技能目录](https://github.com/very0001/VERY-tools/tree/academic) |
 
@@ -42,7 +43,7 @@
 ## 获取需要的内容
 
 ```bash
-# 桌面 MCP 工具
+# MCP 工具
 git clone --branch mcp --single-branch https://github.com/very0001/VERY-tools.git VERY-tools-mcp
 
 # ROS 2 技能
