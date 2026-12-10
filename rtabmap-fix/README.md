@@ -35,7 +35,7 @@ python3 -m venv .venv
 
 | 工具 | 输入和产出 |
 | --- | --- |
-| `rtabmap_inspect_database` | 只读检查原生 RTAB-Map SQLite 会话、正节点连通、候选节点对、观测覆盖及优化位姿载荷指纹 |
+| `rtabmap_inspect_database` | 只读检查原生 RTAB-Map SQLite 会话、正节点连通、候选节点对、观测覆盖及优化位姿载荷指纹，可同时核对定位先验覆盖 |
 | `rtabmap_compare_databases` | 用 `before` 和 `after` 对照两个原生库，报告数据库指纹、连通和观测计数差、优化位姿载荷是否变化 |
 | `rtabmap_audit_constraints` | 读取指定数据库的优化位姿，按区域核查实测配准边、拟合残差、独立留出和缺失节点 |
 | `rtabmap_audit_localization` | 把单次冷启动回放与实际交付的定位库绑定，核对逐帧位置、错层和无新视觉匹配时长 |
@@ -60,6 +60,8 @@ PLY 接受 vertex-only v1.0 ASCII 或二进制标量属性，支持 RGB 等逐�
 把拟合用的 RGB-D 相对变换和独立留出的观测按实际接缝分组，用成果节点映射换算到候选数据库的节点号。调用 `rtabmap_audit_constraints`，传 `{"database":"candidate.db","review_json":"review.json"}`。评审格式、相对变换方向和现场回放见 [大漂移与多区补录复验](references/recovery.md)。
 
 ### 核对交付数据库的连续定位
+
+若固定定位库采用缓存位姿作为自环先验，先调用 `rtabmap_inspect_database`，传 `{"database":"localization.db","pose_prior_coverage":true}`。结果报告缓存节点、已覆盖节点、缺失和重复节点样本，并按原生浮点变换载荷核对先验是否与缓存一致。可编辑建图库按任务的优化和留出要求独立检查。
 
 用目标 RTAB-Map 对待交付的固定定位库做独立进程回放，保留运行时身份 JSON、完整 reprocess 日志和定位轨迹 G2O。对照坐标按回放时间戳登记。通过 `rtabmap_audit_localization` 传入 `database`、`run_identity`、`transcript`、`trajectory`、`references` 和本次验收所用误差与采样间隔上限。报告包含文件指纹、首次经核对的匹配时间、定位传播和无参考帧。按每条路段解读，楼梯入口、过渡及出口须分别有证据。详见 [连续定位回放的输入和读法](references/recovery.md#连续定位回放的输入和读法)。
 

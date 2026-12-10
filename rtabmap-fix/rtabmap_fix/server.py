@@ -44,9 +44,10 @@ def build_server(root: Path):
         return resolved
 
     @mcp.tool(annotations=Read)
-    def rtabmap_inspect_database(database: str, pair: tuple[int,int] | None=None) -> dict[str,Any]:
-        """Read RTAB-Map graph connectivity, stored sensor and feature coverage, pose cache fingerprints, and optional pair links."""
-        return inspect_graph(path(database),pair)
+    def rtabmap_inspect_database(database: str, pair: tuple[int,int] | None=None,
+                                 pose_prior_coverage: bool=False) -> dict[str,Any]:
+        """Inspect RTAB-Map graph, observations, pose cache fingerprints and optional pair links. Enable pose_prior_coverage to check native self pose priors on cached positive nodes and compare stored float32 transforms."""
+        return inspect_graph(path(database), pair, pose_prior_coverage=pose_prior_coverage)
 
     @mcp.tool(annotations=Read)
     def rtabmap_compare_databases(before: str, after: str) -> dict[str, Any]:

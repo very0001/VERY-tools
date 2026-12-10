@@ -51,18 +51,18 @@ def _observations(con, positive_nodes):
 def _optimized_pose_cache(con, admin_columns):
     report = {'status': 'unavailable', 'id_payload_sha256': None, 'pose_payload_sha256': None}
     if not {'opt_ids', 'opt_poses'} <= admin_columns:
-        return report
+        return report, None
     rows = con.execute('SELECT opt_ids,opt_poses FROM Admin LIMIT 2').fetchall()
     if len(rows) > 1:
         report['status'] = 'ambiguous'
-        return report
+        return report, None
     ids, poses = rows[0] if rows else (None, None)
     for field, value in (('id_payload_sha256', ids), ('pose_payload_sha256', poses)):
         if isinstance(value, bytes) and value:
             report[field] = payload_sha256(value).hexdigest()
     populated = sum(report[field] is not None for field in ('id_payload_sha256', 'pose_payload_sha256'))
     report['status'] = ('missing', 'partial', 'present')[populated]
-    return report
+    return report, (ids, poses)
 
 
 def _snapshot_signature(path):
@@ -73,7 +73,7 @@ def _snapshot_signature(path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def inspect_graph(path,pair=None):
+def inspect_graph(path, pair=None, *, pose_prior_coverage=False):
     db = Path(path).resolve(strict=True)
     wal = db.with_name(db.name + '-wal')
     for suffix in ('-wal', '-shm', '-journal'):
@@ -117,7 +117,11 @@ def inspect_graph(path,pair=None):
         if 'version' in admin_columns:
             version=con.execute('SELECT version FROM Admin LIMIT 1').fetchone()
             report['database_version']=version[0] if version else None
-        report['optimized_pose_cache'] = _optimized_pose_cache(con, admin_columns)
+        cache_fingerprints, cache_payloads = _optimized_pose_cache(con, admin_columns)
+        report['optimized_pose_cache'] = cache_fingerprints
+        if pose_prior_coverage:
+            report['pose_prior_coverage'] = _pose_prior_coverage(
+                con, link_columns, cache_fingerprints['status'], cache_payloads)
         if pair:
             report['pair']={'ids':list(pair),'present':[node in nodes for node in pair],'links':pair_links}
         report['database_sha256'] = sha256(db)
@@ -167,6 +171,70 @@ def _pose_array(payload, dtype, code, max_items):
     if len(result) != size or not unpacker.eof or unpacker.unused_data:
         raise ValueError('Incomplete RTAB-Map optimized pose cache payload')
     return np.frombuffer(result, dtype)
+
+
+def _pose_prior_coverage(con, link_columns, cache_status, payloads):
+    sample_limit = 20
+    report = {
+        'status': 'cache_unavailable', 'cache_issue': cache_status, 'sample_limit': sample_limit,
+        'cached_positive_node_count': None, 'cached_nodes_with_prior_count': None,
+        'cached_nodes_without_prior_count': None, 'cached_nodes_with_duplicate_prior_count': None,
+        'matching_prior_row_count': None, 'different_prior_row_count': None,
+        'unreadable_prior_row_count': None, 'missing_prior_node_sample': [],
+        'duplicate_prior_node_sample': [], 'different_prior_node_sample': [],
+        'unreadable_prior_node_sample': [],
+    }
+    if cache_status != 'present':
+        if payloads and any(value is not None and not isinstance(value, bytes) for value in payloads):
+            report.update(status='cache_corrupt', cache_issue='Optimized pose payload must be a SQLite BLOB')
+        return report
+
+    try:
+        nodes = _pose_array(payloads[0], '<i4', 4, 250_000)
+        flat_poses = _pose_array(payloads[1], '<f4', 5, 12 * len(nodes))
+        if len(flat_poses) != 12 * len(nodes):
+            raise ValueError('Cached node IDs and poses do not match')
+        if len(set(nodes)) != len(nodes):
+            raise ValueError('Optimized pose cache contains duplicate node IDs')
+        if not np.isfinite(flat_poses).all():
+            raise ValueError('Optimized pose cache contains non-finite transforms')
+    except ValueError as error:
+        report.update(status='cache_corrupt', cache_issue=str(error))
+        return report
+
+    cached = {node: pose for node, pose in zip(nodes.tolist(), flat_poses.reshape(-1, 12)) if node > 0}
+    has_transform = 'transform' in link_columns
+    transform = "CASE WHEN typeof(transform)='blob' AND length(transform)=48 THEN transform END" if has_transform else 'NULL'
+    links = con.execute(f'SELECT from_id,{transform} FROM Link WHERE type=7 AND from_id=to_id AND from_id>0')
+    prior_rows, comparison = Counter(), Counter()
+    different, unreadable = set(), set()
+    for node, prior in links:
+        if node not in cached:
+            continue
+        prior_rows[node] += 1
+        if not has_transform:
+            continue
+        if prior is None or not np.isfinite(np.frombuffer(prior, '<f4')).all():
+            comparison['unreadable'] += 1
+            unreadable.add(node)
+        elif prior == cached[node].tobytes():
+            comparison['matching'] += 1
+        else:
+            comparison['different'] += 1
+            different.add(node)
+
+    missing = cached.keys() - prior_rows.keys()
+    duplicates = {node for node, count in prior_rows.items() if count > 1}
+    report.update(status='available', cache_issue=None, cached_positive_node_count=len(cached),
+                  cached_nodes_with_prior_count=len(prior_rows), cached_nodes_without_prior_count=len(missing),
+                  cached_nodes_with_duplicate_prior_count=len(duplicates),
+                  missing_prior_node_sample=sorted(missing)[:sample_limit],
+                  duplicate_prior_node_sample=sorted(duplicates)[:sample_limit],
+                  different_prior_node_sample=sorted(different)[:sample_limit],
+                  unreadable_prior_node_sample=sorted(unreadable)[:sample_limit])
+    if has_transform:
+        report.update({f'{kind}_prior_row_count': comparison[kind] for kind in ('matching', 'different', 'unreadable')})
+    return report
 
 
 def _read_frozen_poses(path, expected_sha256):

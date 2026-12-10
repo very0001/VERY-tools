@@ -1,6 +1,8 @@
 import hashlib
 import json
 import sqlite3
+import struct
+import zlib
 
 import numpy as np
 import pytest
@@ -125,3 +127,82 @@ def test_rtab_graph_native_observations_and_pose_cache(tmp_path):
     }
     assert result['database_sha256'] == hashlib.sha256(original).hexdigest()
     assert db.read_bytes() == original
+
+
+def _cached_graph(path, ids, *, has_transform=True):
+    poses = np.repeat(np.eye(4, dtype='<f4')[None, :3], len(ids), axis=0)
+    poses[:, 0, 3] = ids
+    with sqlite3.connect(path) as con:
+        fields = 'from_id INTEGER, to_id INTEGER, type INTEGER'
+        if has_transform:
+            fields += ', transform BLOB'
+        con.executescript('CREATE TABLE Node(id INTEGER PRIMARY KEY,map_id INTEGER);'
+                          'CREATE TABLE Admin(opt_ids BLOB,opt_poses BLOB);'
+                          f'CREATE TABLE Link({fields});')
+        con.executemany('INSERT INTO Node VALUES (?,0)', [(node,) for node in range(-1, 32)])
+        con.execute('INSERT INTO Admin VALUES (?,?)', (
+            zlib.compress(np.asarray(ids, dtype='<i4').tobytes()) + struct.pack('<iii', 1, len(ids), 4),
+            zlib.compress(poses.tobytes()) + struct.pack('<iii', len(ids) * 3, 4, 5),
+        ))
+    return dict(zip(ids, (pose.tobytes() for pose in poses)))
+
+
+def test_pose_prior_coverage_counts_exact_rows_and_bounds_samples(tmp_path):
+    path = tmp_path / 'cached.db'
+    poses = _cached_graph(path, [-1, *range(1, 31)])
+    with sqlite3.connect(path) as con:
+        con.executemany('INSERT INTO Link VALUES (?,?,?,?)', [
+            (1, 1, 7, poses[1]), (1, 1, 7, poses[2]), (9, 9, 7, poses[9]),
+            (4, 4, 7, poses[4][:-1]), (2, 2, 9, poses[2]), (3, 2, 7, poses[3]),
+            (-1, -1, 7, poses[-1]), (31, 31, 7, poses[9]),
+        ])
+    before = path.read_bytes()
+    report = inspect_graph(path, pose_prior_coverage=True)['pose_prior_coverage']
+    assert report['status'] == 'available'
+    assert report['cached_positive_node_count'] == 30
+    assert report['cached_nodes_with_prior_count'] == 3
+    assert report['cached_nodes_without_prior_count'] == 27
+    assert report['cached_nodes_with_duplicate_prior_count'] == 1
+    assert report['matching_prior_row_count'] == 2
+    assert report['different_prior_row_count'] == 1
+    assert report['unreadable_prior_row_count'] == 1
+    assert report['missing_prior_node_sample'] == [i for i in range(2, 24) if i not in (4, 9)]
+    assert report['duplicate_prior_node_sample'] == [1]
+    assert report['different_prior_node_sample'] == [1]
+    assert report['unreadable_prior_node_sample'] == [4]
+    assert 'pose_prior_coverage' not in inspect_graph(path)
+    assert path.read_bytes() == before
+
+
+def test_pose_prior_coverage_preserves_counts_without_transform_column(tmp_path):
+    path = tmp_path / 'legacy.db'
+    _cached_graph(path, [1, 2], has_transform=False)
+    with sqlite3.connect(path) as con:
+        con.execute('INSERT INTO Link VALUES (2,2,7)')
+    report = inspect_graph(path, pose_prior_coverage=True)['pose_prior_coverage']
+    assert report['cached_nodes_with_prior_count'] == 1
+    assert report['cached_nodes_without_prior_count'] == 1
+    assert report['matching_prior_row_count'] is None
+    assert report['different_prior_row_count'] is None
+    assert report['unreadable_prior_row_count'] is None
+
+
+@pytest.mark.parametrize('ids, manifest_change, expected', [
+    ([1, 2], 'DELETE FROM Admin', 'cache_unavailable'),
+    ([1, 2], 'UPDATE Admin SET opt_ids=NULL', 'cache_unavailable'),
+    ([1, 2], "UPDATE Admin SET opt_poses=x'1234'", 'cache_corrupt'),
+    ([1, 1], None, 'cache_corrupt'),
+])
+def test_pose_prior_coverage_diagnoses_cache_instead_of_assuming_zero(ids, manifest_change, expected, tmp_path):
+    path = tmp_path / 'damaged.db'
+    _cached_graph(path, ids)
+    if manifest_change:
+        with sqlite3.connect(path) as con:
+            con.execute(manifest_change)
+    original = inspect_graph(path)
+    report = inspect_graph(path, pose_prior_coverage=True)
+    coverage = report.pop('pose_prior_coverage')
+    assert report == original
+    assert coverage['status'] == expected and coverage['cache_issue']
+    assert coverage['cached_positive_node_count'] is None
+    assert coverage['cached_nodes_without_prior_count'] is None

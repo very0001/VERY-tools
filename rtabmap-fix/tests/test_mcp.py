@@ -58,6 +58,8 @@ def test_stdio_tool_round_trip(tmp_path, localization_replay):
             entries = {t.name:t for t in (await session.list_tools()).tools}
             assert len(entries)==13
             assert entries['octomap_inspect'].annotations.readOnlyHint
+            assert entries['rtabmap_inspect_database'].annotations.readOnlyHint
+            assert entries['rtabmap_inspect_database'].inputSchema['properties']['pose_prior_coverage']['default'] is False
             assert entries['rtabmap_compare_databases'].annotations.readOnlyHint
             assert entries['rtabmap_audit_constraints'].annotations.readOnlyHint
             assert entries['rtabmap_audit_localization'].annotations.readOnlyHint
@@ -68,6 +70,9 @@ def test_stdio_tool_round_trip(tmp_path, localization_replay):
 
             database = await call('rtabmap_inspect_database', {'database': 'before.db'})
             assert database['optimized_pose_cache']['status'] == 'present'
+            assert 'pose_prior_coverage' not in database
+            coverage = await call('rtabmap_inspect_database', {'database': 'before.db', 'pose_prior_coverage': True})
+            assert coverage['pose_prior_coverage']['status'] == 'cache_corrupt'
             diff = await call('rtabmap_compare_databases', {'before': 'before.db', 'after': 'after.db'})
             assert diff['before'] == database
             assert diff['delta']['links'] == 1
