@@ -8,6 +8,7 @@ from pydantic import Field
 
 from .cloud import fit_landmarks,inspect_cloud,merge_cloud,move_cloud,remove_cloud_regions
 from .common import json_read,write_json
+from .localization import audit_localization
 from .octree import inspect_bt,patch_bt,voxelize_cloud
 from .routes import audit_routes
 from .rtab import audit_constraints, compare_databases, inspect_graph
@@ -56,6 +57,21 @@ def build_server(root: Path):
     def rtabmap_audit_constraints(database: str, review_json: str) -> dict[str, Any]:
         """Score reviewed relative pose measurements against a SHA-bound optimized pose cache, per region. Check that holdouts use distinct and spatially separate nodes. Does not establish image correspondence or navigation performance."""
         return audit_constraints(path(database), json_read(path(review_json)))
+
+    @mcp.tool(annotations=Read)
+    def rtabmap_audit_localization(
+        database: str, run_identity: str, transcript: str, trajectory: str, references: str,
+        max_position_error_m: Annotated[float, Field(gt=0)],
+        max_vertical_error_m: Annotated[float, Field(gt=0)],
+        max_frame_gap_s: Annotated[float, Field(gt=0)],
+    ) -> dict[str, Any]:
+        """Audit one offline RTAB-Map reprocess run against the exact native database SHA-256 and timestamped XYZ references. Report fresh verified loops, odometry propagation, unacquired frames, and unscored frames. Supply limits appropriate to the site and replay cadence."""
+        return audit_localization(
+            path(database), path(run_identity), path(transcript), path(trajectory), path(references),
+            max_position_error_m=max_position_error_m,
+            max_vertical_error_m=max_vertical_error_m,
+            max_frame_gap_s=max_frame_gap_s,
+        )
 
     @mcp.tool(annotations=Read)
     def cloud_inspect(ply: str) -> dict[str,Any]:

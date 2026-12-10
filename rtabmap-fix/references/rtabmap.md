@@ -43,7 +43,7 @@ GUI 中加入约束前，保存可复查的两帧、父位姿和配准方向。�
 
 在 ROS 2 中优先重用项目原来的定位 launch，指向候选数据库并启用定位模式。核对 `Mem/IncrementalMemory=false`、相机 RGB 与深度、里程计、TF 与 `use_sim_time`。在独立 ROS 域，启动定位后用 `ros2 bag play /ABS/held-out-bag --clock` 回放。每段重启定位或清除状态，记录 map 到 odom 的更新、匹配状态、预计层高和失败区间。启动参数和匹配话题由本项目的 ROS launch / RTAB-Map 版本确定。
 
-如果留出观测已是 RTAB-Map 数据库，可以在已支持这些选项的版本中使用 `rtabmap-reprocess -loc_null -p --Mem/IncrementalMemory false "$BASE_DB;$HELDOUT_DB" "$REPLAY_DB"`。输入作为一个用分号连接的参数，回放输出使用新路径。用同一组片段分别测试基准和候选。原生补录可从 `rtabmap-reprocess -a --Mem/IncrementalMemory true "$BASE_DB;$SUPPLEMENT_DB" "$CANDIDATE_DB"` 的工作流起步，再独立核验两图间约束、回环、楼层对齐及留出定位。执行前使用本版的 `--help` 核对选项。
+如果留出观测已是 RTAB-Map 数据库，可以在支持这些选项的版本中使用 `rtabmap-reprocess -loc_null -p --Mem/IncrementalMemory false --Mem/LocalizationReadOnly true "$BASE_DB;$HELDOUT_DB" "$REPLAY_DB"`。输入作为一个用分号连接的参数，回放输出使用新路径。用同一组片段分别测试基准和候选。日志与定位 G2O 的核对见 [连续定位回放的输入和读法](recovery.md#连续定位回放的输入和读法)。原生补录可从 `rtabmap-reprocess -a --Mem/IncrementalMemory true "$BASE_DB;$SUPPLEMENT_DB" "$CANDIDATE_DB"` 的工作流起步，再独立核验两图间约束、回环、楼层对齐及留出定位。执行前使用本版的 `--help` 核对选项。
 
 ## 交付证据
 
