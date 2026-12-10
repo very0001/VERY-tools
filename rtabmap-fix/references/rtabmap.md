@@ -19,7 +19,7 @@
 
 ## 原生库快照、导出和回放
 
-用与项目相同的 RTAB-Map 构建。优先对候选工作副本使用 Database Viewer 中的约束管理、重算和保存入口。先查看 `rtabmap-export --help`，确认当前版本中读取已保存优化位姿的选项。支持 `--opt 2` 的版本可按下例在输出目录导出点云和位姿。
+用与项目相同的 RTAB-Map 构建。定制图边需要匹配实际加载的核心库。Linux 上可用 `ldd` 检查 `rtabmap-export`、`rtabmap-reprocess` 或定位进程加载的 `librtabmap_core`，并将该文件的 SHA-256 记入回执。遇到读图时的未知约束或自环断言，先核对这个库对 Link 类型的定义。保留原生边及其证据，通过使用匹配构建恢复读取。优先对候选工作副本使用 Database Viewer 中的约束管理、重算和保存入口。先查看 `rtabmap-export --help`，确认当前版本中读取已保存优化位姿的选项。支持 `--opt 2` 的版本可按下例在输出目录导出点云和位姿。
 
 ```bash
 python3 - /ABS/source.db /ABS/candidate.db <<'PYTHON'
