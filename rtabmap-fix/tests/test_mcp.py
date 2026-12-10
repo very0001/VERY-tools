@@ -11,6 +11,7 @@ from mcp.client.stdio import stdio_client
 
 from examples.make_demo import generate
 from rtabmap_fix.common import json_read
+from test_composition import make_composition
 from test_constraint_review import _database, _edge
 from test_localization_audit import replay as localization_replay
 
@@ -43,6 +44,12 @@ def test_stdio_tool_round_trip(tmp_path, localization_replay):
         'max_translation_m': .25, 'max_rotation_deg': 8., 'min_holdout_separation_m': .4,
         'regions': [{'id': 'landing', 'fit': [_edge(1, 2)], 'heldout': [_edge(3, 4)]}],
     }), encoding='utf-8')
+    composition_db, composition = make_composition(workspace)
+    (workspace / 'composition.json').write_text(json.dumps(composition), encoding='utf-8')
+    outside_source = tmp_path / 'outside-composition.db'
+    shutil.copyfile(workspace / 'east.db', outside_source)
+    composition['sections'][1]['database'] = str(outside_source)
+    (workspace / 'outside-composition.json').write_text(json.dumps(composition), encoding='utf-8')
     for evidence_file in localization_replay:
         shutil.copyfile(evidence_file, workspace / evidence_file.name)
     replay_args = dict(zip(('database', 'run_identity', 'transcript', 'trajectory', 'references'),
@@ -56,12 +63,13 @@ def test_stdio_tool_round_trip(tmp_path, localization_replay):
         async with stdio_client(config) as (reader,writer), ClientSession(reader,writer) as session:
             await session.initialize()
             entries = {t.name:t for t in (await session.list_tools()).tools}
-            assert len(entries)==13
+            assert len(entries)==14
             assert entries['octomap_inspect'].annotations.readOnlyHint
             assert entries['rtabmap_inspect_database'].annotations.readOnlyHint
             assert entries['rtabmap_inspect_database'].inputSchema['properties']['pose_prior_coverage']['default'] is False
             assert entries['rtabmap_compare_databases'].annotations.readOnlyHint
             assert entries['rtabmap_audit_constraints'].annotations.readOnlyHint
+            assert entries['rtabmap_audit_composition'].annotations.readOnlyHint
             assert entries['rtabmap_audit_localization'].annotations.readOnlyHint
             async def call(name,params,error=False):
                 result=await session.call_tool(name,params)
@@ -85,6 +93,15 @@ def test_stdio_tool_round_trip(tmp_path, localization_replay):
             await call('rtabmap_compare_databases', {'before': 'before.db', 'after': 'outside.db'}, error=True)
             review = await call('rtabmap_audit_constraints', {'database': 'measured.db', 'review_json': 'review.json'})
             assert review['all_passed'] and review['regions'][0]['heldout'][0]['independent']
+            composition_receipt = await call('rtabmap_audit_composition', {
+                'database': composition_db.name, 'composition_json': 'composition.json',
+            })
+            assert composition_receipt['passed']
+            assert composition_receipt['cached_component_sizes'] == [17]
+            assert composition_receipt['seams'][1]['matched_fitted_pairs'] == [[4, 4], [5, 5]]
+            await call('rtabmap_audit_composition', {
+                'database': composition_db.name, 'composition_json': 'outside-composition.json',
+            }, error=True)
             replay_receipt = await call('rtabmap_audit_localization', replay_args)
             assert replay_receipt['summary']['counts']['fresh_verified'] == 3
             await call('rtabmap_audit_localization', {**replay_args, 'database': 'outside.db'}, error=True)

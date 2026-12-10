@@ -8,6 +8,7 @@ from pydantic import Field
 
 from .cloud import fit_landmarks,inspect_cloud,merge_cloud,move_cloud,remove_cloud_regions
 from .common import json_read,write_json
+from .composition import audit_composition
 from .localization import audit_localization
 from .octree import inspect_bt,patch_bt,voxelize_cloud
 from .routes import audit_routes
@@ -58,6 +59,11 @@ def build_server(root: Path):
     def rtabmap_audit_constraints(database: str, review_json: str) -> dict[str, Any]:
         """Score reviewed relative pose measurements against a SHA-bound optimized pose cache, per region. Check that holdouts use distinct and spatially separate nodes. Does not establish image correspondence or navigation performance."""
         return audit_constraints(path(database), json_read(path(review_json)))
+
+    @mcp.tool(annotations=Read)
+    def rtabmap_audit_composition(database: str, composition_json: str) -> dict[str, Any]:
+        """Audit a merged native RGB-D database against exact input databases and the original-to-native node mapping. Check mapped RGB-D payloads, cached coverage and observation gaps in each required capture window, retained neighbor links, and measured cross-section links. Does not prove visual correspondence or localization."""
+        return audit_composition(path(database), json_read(path(composition_json)), path)
 
     @mcp.tool(annotations=Read)
     def rtabmap_audit_localization(

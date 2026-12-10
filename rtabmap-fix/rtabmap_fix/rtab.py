@@ -237,13 +237,15 @@ def _pose_prior_coverage(con, link_columns, cache_status, payloads):
     return report
 
 
+def _has_sqlite_sidecar(path):
+    return any(sidecar.exists() or sidecar.is_symlink() for sidecar in
+               (path.with_name(path.name + suffix) for suffix in ('-wal', '-shm', '-journal')))
+
+
 def _read_frozen_poses(path, expected_sha256):
-    def has_sidecar():
-        return any(sidecar.exists() or sidecar.is_symlink() for sidecar in
-                   (path.with_name(path.name + suffix) for suffix in ('-wal', '-shm', '-journal')))
 
     start = _snapshot_signature(path)
-    if has_sidecar():
+    if _has_sqlite_sidecar(path):
         raise ValueError('Audit a finalized database snapshot without SQLite sidecar files')
     if sha256(path) != expected_sha256:
         raise ValueError('Candidate database fingerprint does not match the review')
@@ -261,7 +263,7 @@ def _read_frozen_poses(path, expected_sha256):
         present = {row[0] for row in con.execute('SELECT id FROM Node WHERE id > 0')}
         if not set(nodes) <= present:
             raise ValueError('Optimized pose cache refers to absent graph nodes')
-    if start != _snapshot_signature(path) or has_sidecar():
+    if start != _snapshot_signature(path) or _has_sqlite_sidecar(path):
         raise ValueError('Candidate database changed during inspection')
     poses = np.repeat(np.eye(4)[None], len(nodes), axis=0)
     poses[:, :3] = flat_poses.reshape(-1, 3, 4)

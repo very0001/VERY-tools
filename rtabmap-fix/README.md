@@ -38,6 +38,7 @@ python3 -m venv .venv
 | `rtabmap_inspect_database` | 只读检查原生 RTAB-Map SQLite 会话、正节点连通、候选节点对、观测覆盖及优化位姿载荷指纹，可同时核对定位先验覆盖 |
 | `rtabmap_compare_databases` | 用 `before` 和 `after` 对照两个原生库，报告数据库指纹、连通和观测计数差、优化位姿载荷是否变化 |
 | `rtabmap_audit_constraints` | 读取指定数据库的优化位姿，按区域核查实测配准边、拟合残差、独立留出和缺失节点 |
+| `rtabmap_audit_composition` | 读取合图和各原生输入，按节点映射核对 RGB-D、标定、相邻图边、指定过渡区间和跨库边 |
 | `rtabmap_audit_localization` | 把单次冷启动回放与实际交付的定位库绑定，核对逐帧位置、错层和无新视觉匹配时长 |
 | `cloud_inspect` | PLY 点数、属性、边界、哈希 |
 | `cloud_fit_landmarks` | 对应点拟合刚体变换，支持留出对照 |
@@ -58,6 +59,8 @@ PLY 接受 vertex-only v1.0 ASCII 或二进制标量属性，支持 RGB 等逐�
 ### 查看每个补录区域的约束是否成立
 
 把拟合用的 RGB-D 相对变换和独立留出的观测按实际接缝分组，用成果节点映射换算到候选数据库的节点号。调用 `rtabmap_audit_constraints`，传 `{"database":"candidate.db","review_json":"review.json"}`。评审格式、相对变换方向和现场回放见 [大漂移与多区补录复验](references/recovery.md)。
+
+合并多个分区后，用 `rtabmap_audit_composition` 核对映射与原观测。参数示例为 `{"database":"candidate.db","composition_json":"composition.json"}`。输入格式、选窗和合图流程见 [工作台原生合图](references/workbench.md#4-把多个分区接成一张原生整图)。
 
 ### 核对交付数据库的连续定位
 
