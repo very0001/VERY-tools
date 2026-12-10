@@ -81,7 +81,7 @@ def build_server(root: Path):
         max_vertical_error_m: Annotated[float, Field(gt=0)],
         max_frame_gap_s: Annotated[float, Field(gt=0)],
     ) -> dict[str, Any]:
-        """Audit one offline RTAB-Map reprocess run against the exact native database SHA-256 and timestamped XYZ references. Report verified visual loops, odometry propagation, geometry failures, unacquired frames, and unscored frames. For comparisons, call once per run with common references and limits. Use separate candidate telemetry to assess rejected proposals."""
+        """Audit one offline RTAB-Map reprocess run against the exact native database SHA-256 and timestamped XYZ references. Report verified visual loops, odometry propagation, geometry failures, unacquired frames, and unscored frames. For comparisons, call once per run with common references and limits. Verify heading frames, active heading constraints, and rejected proposals using separate telemetry."""
         return audit_localization(
             path(database), path(run_identity), path(transcript), path(trajectory), path(references),
             max_position_error_m=max_position_error_m,

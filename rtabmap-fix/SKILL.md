@@ -21,7 +21,7 @@ compatibility: The point-cloud workbench or matching RTAB-Map tools for native e
 5. 用 `rtabmap_audit_composition` 核对每份分区终版的 SHA-256、原生节点映射、声明的过渡观测窗、跨库拟合边及最大观测间隔。用 `rtabmap_compare_databases` 检查位姿和资料，用 `rtabmap_audit_constraints` 核对各接缝的拟合和留出。具体输入见 [原生合图审核](references/workbench.md#4-把多个分区接成一张原生整图)。
 6. 用交付库的 SHA-256 绑定目标定位器、配套规划地图和参数。每段用独立进程冷启动，再用 `rtabmap_audit_localization` 核对首次视觉匹配、里程计传播及错层。做跨录次对照时，用 `rtabmap_mask_visual_recording` 从两版分别生成诊断库，再使用同一批查询和参考。单独记录同版路线和实地通行结果。工作台执行审核、优化和保存，MCP 检查本地文件与验收证据。
 
-相似梯段或走廊出现连续误匹配时，按 [错定位和恢复](references/recovery.md#重复场景中的错定位和恢复) 分别复验冷启动、候选拦截和初始位姿，核对错误定位及正确重定位能否恢复。
+相似梯段或走廊出现连续误匹配时，按 [错定位和恢复](references/recovery.md#重复场景中的错定位和恢复) 复验冷启动、候选拦截和初始位姿。融合航向接入后反而丢失正确回环时，先按 [定位航向与地图坐标](references/recovery.md#定位航向与地图坐标) 核对优化器使用的航向和参考坐标。
 
 ## 局部刚体配准失败时
 
