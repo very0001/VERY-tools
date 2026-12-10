@@ -10,7 +10,7 @@ from .cloud import fit_landmarks,inspect_cloud,merge_cloud,move_cloud,remove_clo
 from .common import json_read,write_json
 from .octree import inspect_bt,patch_bt,voxelize_cloud
 from .routes import audit_routes
-from .rtab import compare_databases, inspect_graph
+from .rtab import audit_constraints, compare_databases, inspect_graph
 
 XYZ = tuple[float,float,float]
 Box = tuple[XYZ,XYZ]
@@ -51,6 +51,11 @@ def build_server(root: Path):
     def rtabmap_compare_databases(before: str, after: str) -> dict[str, Any]:
         """Compare finalized RTAB-Map files, aggregate graph and observation counts, and stored pose cache bytes. Node IDs can be remapped between files. Use separate localization and route checks."""
         return compare_databases(path(before), path(after))
+
+    @mcp.tool(annotations=Read)
+    def rtabmap_audit_constraints(database: str, review_json: str) -> dict[str, Any]:
+        """Score reviewed relative pose measurements against a SHA-bound optimized pose cache, per region. Check that holdouts use distinct and spatially separate nodes. Does not establish image correspondence or navigation performance."""
+        return audit_constraints(path(database), json_read(path(review_json)))
 
     @mcp.tool(annotations=Read)
     def cloud_inspect(ply: str) -> dict[str,Any]:

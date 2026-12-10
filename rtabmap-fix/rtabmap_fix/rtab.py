@@ -3,7 +3,12 @@ from contextlib import closing
 from hashlib import sha256 as payload_sha256
 from pathlib import Path
 import sqlite3
+import struct
+import zlib
 
+import numpy as np
+
+from .cloud import rigid
 from .common import sha256
 
 
@@ -145,3 +150,137 @@ def compare_databases(before_path, after_path):
         'same_database_bytes': same_bytes,
         'optimized_pose_payloads_changed': payload_changed,
     }
+
+
+def _pose_array(payload, dtype, code, max_items):
+    if not isinstance(payload, bytes) or len(payload) <= 12:
+        raise ValueError('RTAB-Map optimized pose cache is missing or incomplete')
+    rows, columns, format_code = struct.unpack('<iii', payload[-12:])
+    if min(rows, columns) <= 0 or rows * columns > max_items or format_code != code:
+        raise ValueError('Unsupported RTAB-Map optimized pose cache dimensions or format')
+    size = rows * columns * 4
+    unpacker = zlib.decompressobj()
+    try:
+        result = unpacker.decompress(payload[:-12], size + 1)
+    except zlib.error as exc:
+        raise ValueError('Corrupt RTAB-Map optimized pose cache') from exc
+    if len(result) != size or not unpacker.eof or unpacker.unused_data:
+        raise ValueError('Incomplete RTAB-Map optimized pose cache payload')
+    return np.frombuffer(result, dtype)
+
+
+def _read_frozen_poses(path, expected_sha256):
+    def has_sidecar():
+        return any(sidecar.exists() or sidecar.is_symlink() for sidecar in
+                   (path.with_name(path.name + suffix) for suffix in ('-wal', '-shm', '-journal')))
+
+    start = _snapshot_signature(path)
+    if has_sidecar():
+        raise ValueError('Audit a finalized database snapshot without SQLite sidecar files')
+    if sha256(path) != expected_sha256:
+        raise ValueError('Candidate database fingerprint does not match the review')
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro&immutable=1', uri=True)) as con:
+        if not {'opt_ids', 'opt_poses'} <= _columns(con, 'Admin'):
+            raise ValueError('Audit requires an RTAB-Map database with an optimized pose cache')
+        entries = con.execute('SELECT opt_ids, opt_poses FROM Admin LIMIT 2').fetchall()
+        if len(entries) != 1:
+            raise ValueError('Audit requires exactly one RTAB-Map optimized pose cache')
+        id_blob, pose_blob = entries[0]
+        nodes = _pose_array(id_blob, '<i4', 4, 250_000)
+        flat_poses = _pose_array(pose_blob, '<f4', 5, 12 * len(nodes))
+        if len(flat_poses) != 12 * len(nodes) or len(set(nodes)) != len(nodes) or any(nodes <= 0):
+            raise ValueError('Cached node IDs and poses do not match')
+        present = {row[0] for row in con.execute('SELECT id FROM Node WHERE id > 0')}
+        if not set(nodes) <= present:
+            raise ValueError('Optimized pose cache refers to absent graph nodes')
+    if start != _snapshot_signature(path) or has_sidecar():
+        raise ValueError('Candidate database changed during inspection')
+    poses = np.repeat(np.eye(4)[None], len(nodes), axis=0)
+    poses[:, :3] = flat_poses.reshape(-1, 3, 4)
+    rotations = poses[:, :3, :3]
+    # Saved RTAB matrices accumulate float32 error. Correct rounding here without modifying the database.
+    if (not np.isfinite(poses).all()
+            or not np.allclose(rotations.transpose(0, 2, 1) @ rotations, np.eye(3), atol=1e-4)
+            or not np.allclose(np.linalg.det(rotations), 1., atol=1e-4)):
+        raise ValueError('Optimized pose cache contains a non-rigid transform')
+    u, _, vh = np.linalg.svd(rotations)
+    rotations[:] = u @ vh
+    return dict(zip(nodes.tolist(), poses))
+
+
+def _review_edges(rows):
+    if not isinstance(rows, list) or len(rows) > 200:
+        raise ValueError('Provide a list of up to 200 separate measured pairs per region and role')
+    edges = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError('Each measured pair needs left, right and transform')
+        left, right = row.get('left'), row.get('right')
+        if type(left) is not int or type(right) is not int or min(left, right) <= 0 or left == right:
+            raise ValueError('Measured pairs require two distinct positive candidate node IDs')
+        edges.append((left, right, rigid(row.get('transform'))))
+    return edges
+
+
+def audit_constraints(path, spec):
+    """Score measured relative transforms against one finalized cache, including independent holdouts."""
+    if not isinstance(spec, dict) or spec.get('schema') != 1:
+        raise ValueError('Expected a version 1 constraint review')
+    fingerprint = spec.get('database_sha256')
+    if (not isinstance(fingerprint, str) or len(fingerprint) != 64
+            or set(fingerprint) - set('0123456789abcdef')):
+        raise ValueError('Provide the candidate database SHA-256 fingerprint')
+    distance, angle, separation = (spec.get(key) for key in (
+        'max_translation_m', 'max_rotation_deg', 'min_holdout_separation_m'))
+    if any(type(n) not in (int, float) or not np.isfinite(n) or n <= 0
+           for n in (distance, angle, separation)) or angle > 180:
+        raise ValueError('Provide positive finite translation, rotation and independence limits')
+    regions = spec.get('regions')
+    if not isinstance(regions, list) or not 1 <= len(regions) <= 100:
+        raise ValueError('Provide 1 to 100 reviewed regions')
+    by_region = {}
+    seen_pairs = set()
+    for row in regions:
+        label = row.get('id') if isinstance(row, dict) else None
+        if not isinstance(label, str) or not label.strip() or label in by_region:
+            raise ValueError('Each reviewed region needs a distinct ID')
+        fit, heldout = _review_edges(row.get('fit')), _review_edges(row.get('heldout'))
+        for left, right, _ in fit + heldout:
+            pair = tuple(sorted((left, right)))
+            if pair in seen_pairs:
+                raise ValueError('Count each measured node pair only once in a review')
+            seen_pairs.add(pair)
+        by_region[label] = (fit, heldout)
+    fit_nodes = {node for fits, _ in by_region.values() for a, b, _ in fits for node in (a, b)}
+    poses = _read_frozen_poses(Path(path).resolve(strict=True), fingerprint)
+
+    def score(edge):
+        left, right, measured = edge
+        result = {'left': left, 'right': right, 'within_limits': False}
+        if left not in poses or right not in poses:
+            return {**result, 'reason': 'missing_optimized_pose'}
+        predicted = np.linalg.solve(poses[left], poses[right])
+        residual = np.linalg.solve(measured, predicted)
+        translation = float(np.linalg.norm(residual[:3, 3]))
+        rotation = float(np.degrees(np.arccos(np.clip((np.trace(residual[:3, :3]) - 1) / 2, -1, 1))))
+        return {**result, 'translation_m': translation, 'rotation_deg': rotation,
+                'within_limits': translation <= distance and rotation <= angle}
+
+    reviewed = []
+    for label, (fits, heldouts) in by_region.items():
+        fit = [score(edge) for edge in fits]
+        fit_positions = [poses[node][:3, 3] for a, b, _ in fits for node in (a, b) if node in poses]
+        heldout = []
+        for edge in heldouts:
+            left, right, _ = edge
+            review = score(edge)
+            distances = [float(np.min(np.linalg.norm(np.asarray(fit_positions) - poses[n][:3, 3], axis=1)))
+                         for n in (left, right) if n in poses and fit_positions]
+            independent = (left not in fit_nodes and right not in fit_nodes
+                           and len(distances) == 2 and min(distances) >= separation)
+            heldout.append({**review, 'independent': independent, 'distances_to_fit_m': distances})
+        reviewed.append({'id': label, 'fit': fit, 'heldout': heldout,
+                         'passed': bool(fit and heldout) and all(r['within_limits'] for r in fit + heldout)
+                         and all(r['independent'] for r in heldout)})
+    return {'database_sha256': fingerprint, 'regions': reviewed,
+            'all_passed': all(region['passed'] for region in reviewed)}

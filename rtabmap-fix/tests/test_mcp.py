@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import json
 from pathlib import Path
 import shutil
 import sqlite3
@@ -9,6 +11,7 @@ from mcp.client.stdio import stdio_client
 
 from examples.make_demo import generate
 from rtabmap_fix.common import json_read
+from test_constraint_review import _database, _edge
 
 
 def test_stdio_tool_round_trip(tmp_path):
@@ -32,6 +35,13 @@ def test_stdio_tool_round_trip(tmp_path):
     (workspace / 'outside.db').symlink_to(tmp_path / 'outside.db')
     shutil.copyfile(before_db, tmp_path / 'outside.db')
     input_bytes = (before_db.read_bytes(), after_db.read_bytes())
+    measured_db = workspace / 'measured.db'
+    _database(measured_db)
+    (workspace / 'review.json').write_text(json.dumps({
+        'schema': 1, 'database_sha256': hashlib.sha256(measured_db.read_bytes()).hexdigest(),
+        'max_translation_m': .25, 'max_rotation_deg': 8., 'min_holdout_separation_m': .4,
+        'regions': [{'id': 'landing', 'fit': [_edge(1, 2)], 'heldout': [_edge(3, 4)]}],
+    }), encoding='utf-8')
     project=Path(__file__).resolve().parents[1]
 
     async def run():
@@ -40,9 +50,10 @@ def test_stdio_tool_round_trip(tmp_path):
         async with stdio_client(config) as (reader,writer), ClientSession(reader,writer) as session:
             await session.initialize()
             entries = {t.name:t for t in (await session.list_tools()).tools}
-            assert len(entries)==11
+            assert len(entries)==12
             assert entries['octomap_inspect'].annotations.readOnlyHint
             assert entries['rtabmap_compare_databases'].annotations.readOnlyHint
+            assert entries['rtabmap_audit_constraints'].annotations.readOnlyHint
             async def call(name,params,error=False):
                 result=await session.call_tool(name,params)
                 assert result.isError==error, result.content
@@ -60,6 +71,8 @@ def test_stdio_tool_round_trip(tmp_path):
             assert same['same_database_bytes']
             assert not same['optimized_pose_payloads_changed']
             await call('rtabmap_compare_databases', {'before': 'before.db', 'after': 'outside.db'}, error=True)
+            review = await call('rtabmap_audit_constraints', {'database': 'measured.db', 'review_json': 'review.json'})
+            assert review['all_passed'] and review['regions'][0]['heldout'][0]['independent']
 
             cloud_args=json_read(workspace/'cloud-input.json')
             preview=await call('cloud_supplement',cloud_args)

@@ -37,6 +37,7 @@ python3 -m venv .venv
 | --- | --- |
 | `rtabmap_inspect_database` | 只读检查原生 RTAB-Map SQLite 会话、正节点连通、候选节点对、观测覆盖及优化位姿载荷指纹 |
 | `rtabmap_compare_databases` | 用 `before` 和 `after` 对照两个原生库，报告数据库指纹、连通和观测计数差、优化位姿载荷是否变化 |
+| `rtabmap_audit_constraints` | 读取指定数据库的优化位姿，按区域核查实测配准边、拟合残差、独立留出和缺失节点 |
 | `cloud_inspect` | PLY 点数、属性、边界、哈希 |
 | `cloud_fit_landmarks` | 对应点拟合刚体变换，支持留出对照 |
 | `cloud_supplement` | 在基准坐标系给定的缺失区内选择补片，保护指定区域，预览双向重叠残差及去重结果，或写新 PLY |
@@ -52,6 +53,10 @@ PLY 接受 vertex-only v1.0 ASCII 或二进制标量属性，支持 RGB 等逐�
 ### 对照优化前后的数据库
 
 把工作台下载的两份已关闭的数据库放在 MCP 的 `--root` 内，保留下载时的配准记录及成果版本。归档目录若使用符号链接，请将实际数据库文件一并复制到工作区。调用 `rtabmap_compare_databases`，例如传 `{"before":"base.db","after":"final.db"}`。`same_database_bytes` 对照主库和可用的非空 WAL 指纹。`delta` 为后库减前库。`observations` 的计数以正节点为单位，报告 RGB、深度、标定、扫描和特征字段的覆盖，旧架构不支持的项目返回 `null`。`optimized_pose_payloads_changed` 对照序列化 ID 与位姿载荷。载荷指纹用于追踪版本，实际几何和相机观测要在 RTAB-Map 中回读。合图重映射节点时，用成果报告中的节点映射建立对应关系。独立定位、离线规划及现场通行各自保存验收结果。
+
+### 查看每个补录区域的约束是否成立
+
+把拟合用的 RGB-D 相对变换和独立留出的观测按实际接缝分组，用成果节点映射换算到候选数据库的节点号。调用 `rtabmap_audit_constraints`，传 `{"database":"candidate.db","review_json":"review.json"}`。评审格式、相对变换方向和现场回放见 [大漂移与多区补录复验](references/recovery.md)。
 
 ## 从空工作目录运行样例
 
