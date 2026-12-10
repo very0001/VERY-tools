@@ -34,6 +34,18 @@ def _links(con):
                 'SELECT from_id,to_id,type FROM Link WHERE from_id>0 AND to_id>0 AND from_id!=to_id')}
 
 
+def _parallel_native_links(con):
+    # A native Signature accepts only one Link per target node. Self references
+    # and landmarks use different rules and are not part of this check.
+    rows = con.execute('''
+        SELECT from_id, to_id, group_concat(type) FROM Link
+        WHERE from_id>0 AND to_id>0 AND from_id!=to_id AND type!=8
+        GROUP BY from_id,to_id HAVING count(*)>1 ORDER BY from_id,to_id
+    ''')
+    return [{'from_id': left, 'to_id': right, 'types': sorted(map(int, types.split(',')))}
+            for left, right, types in rows]
+
+
 def _node_ids(con):
     return {node for node, in con.execute('SELECT id FROM Node WHERE id>0')}
 
@@ -156,6 +168,7 @@ def audit_composition(database, spec, resolve_source):
     cache = _read_frozen_poses(database, spec['database_sha256'])
     with _snapshot(database, spec['database_sha256']) as output:
         output_nodes, output_links = _node_ids(output), _links(output)
+        parallel_links = _parallel_native_links(output)
         claims, mappings, sections = set(), {}, []
         for row in spec['sections']:
             name = row['id']
@@ -174,8 +187,9 @@ def audit_composition(database, spec, resolve_source):
     return {
         'database_sha256': spec['database_sha256'], 'sections': sections, 'seams': seams,
         'unmapped_native_ids': unmapped, 'cached_component_sizes': cached_components,
+        'parallel_native_links': parallel_links,
         'seam_component_sizes': seam_components,
-        'passed': (not unmapped and len(cached_components) == len(seam_components) == 1
+        'passed': (not unmapped and not parallel_links and len(cached_components) == len(seam_components) == 1
                    and all(item['passed'] for item in sections + seams)),
         'scope': 'native observation lineage, specified capture windows, and graph structure',
     }

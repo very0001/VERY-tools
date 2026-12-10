@@ -127,3 +127,14 @@ def test_connected_graph_cannot_substitute_for_reviewed_second_seam(tmp_path):
     assert result['seams'][1]['matched_fitted_pairs'] == [[5, 5]]
     assert not result['seams'][1]['passed']
     assert not result['passed']
+
+
+def test_duplicate_directed_node_pair_fails_before_native_readback(tmp_path):
+    database, spec = make_composition(tmp_path)
+    with closing(sqlite3.connect(database)) as db, db:
+        db.executemany('INSERT INTO Link VALUES (?, ?, ?)', [(1, 2, 4), (2, 1, 0), (1, 1, 7), (1, 1, 9)])
+    spec['database_sha256'] = sha256(database)
+    result = _audit(database, spec)
+    assert not result['passed']
+    assert result['parallel_native_links'] == [{'from_id': 1, 'to_id': 2, 'types': [0, 4]}]
+    assert result['cached_component_sizes'] == [17]
