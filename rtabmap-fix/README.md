@@ -14,6 +14,8 @@ python3 -m venv .venv
 .venv/bin/python -m pip install .
 ```
 
+从已安装版本升级时，更新本目录后再次运行安装命令，并重启客户端里的 MCP 服务。启动后应能看到 `rtabmap_compare_databases`。
+
 支持本地 stdio 的 MCP 客户端可使用下列配置。把命令与工作区换成你的绝对路径。相对文件名基于 `--root`，新文件的父目录需要先建好。终端可用同一命令启动 stdio 服务。
 
 ```json
@@ -49,7 +51,7 @@ PLY 接受 vertex-only v1.0 ASCII 或二进制标量属性，支持 RGB 等逐�
 
 ### 对照优化前后的数据库
 
-把工作台下载的两份已关闭的数据库放在 MCP 的 `--root` 内，保留下载时的配准记录及成果版本。调用 `rtabmap_compare_databases`，例如传 `{"before":"base.db","after":"final.db"}`。`same_database_bytes` 对照主库和可用的非空 WAL 指纹。`delta` 为后库减前库。`observations` 的计数以正节点为单位，报告 RGB、深度、标定、扫描和特征字段的覆盖，旧架构不支持的项目返回 `null`。`optimized_pose_payloads_changed` 对照序列化 ID 与位姿载荷。载荷指纹用于追踪版本，实际几何和相机观测要在 RTAB-Map 中回读。合图重映射节点时，用成果报告中的节点映射建立对应关系。独立定位、离线规划及现场通行各自保存验收结果。
+把工作台下载的两份已关闭的数据库放在 MCP 的 `--root` 内，保留下载时的配准记录及成果版本。归档目录若使用符号链接，请将实际数据库文件一并复制到工作区。调用 `rtabmap_compare_databases`，例如传 `{"before":"base.db","after":"final.db"}`。`same_database_bytes` 对照主库和可用的非空 WAL 指纹。`delta` 为后库减前库。`observations` 的计数以正节点为单位，报告 RGB、深度、标定、扫描和特征字段的覆盖，旧架构不支持的项目返回 `null`。`optimized_pose_payloads_changed` 对照序列化 ID 与位姿载荷。载荷指纹用于追踪版本，实际几何和相机观测要在 RTAB-Map 中回读。合图重映射节点时，用成果报告中的节点映射建立对应关系。独立定位、离线规划及现场通行各自保存验收结果。
 
 ## 从空工作目录运行样例
 
