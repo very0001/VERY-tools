@@ -63,7 +63,7 @@ def build_server(root: Path):
 
     @mcp.tool(annotations=Read)
     def rtabmap_audit_composition(database: str, composition_json: str) -> dict[str, Any]:
-        """Audit a merged native RGB-D database against exact input databases and the original-to-native node mapping. Check mapped RGB-D payloads, cached coverage and observation gaps in each required capture window, retained neighbor links, and measured cross-section links. Does not prove visual correspondence or localization."""
+        """Audit a merged native RGB-D database against exact input databases and the original-to-native node mapping. Check mapped RGB-D payloads, cached coverage and observation gaps in each required capture window, retained neighbor links, and the presence of declared cross-section links. Read the per-window results even when the cached graph is connected. Use separate pose checks to rebind an earlier spatial reference and separate replays to verify localization."""
         return audit_composition(path(database), json_read(path(composition_json)), path)
 
     @mcp.tool(annotations=Write)
