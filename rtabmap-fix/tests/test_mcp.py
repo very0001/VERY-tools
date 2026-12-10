@@ -14,6 +14,7 @@ from rtabmap_fix.common import json_read
 from test_composition import make_composition
 from test_constraint_review import _database, _edge
 from test_localization_audit import replay as localization_replay
+from test_visual_holdout import make_visual_database
 
 
 def test_stdio_tool_round_trip(tmp_path, localization_replay):
@@ -50,6 +51,9 @@ def test_stdio_tool_round_trip(tmp_path, localization_replay):
     shutil.copyfile(workspace / 'east.db', outside_source)
     composition['sections'][1]['database'] = str(outside_source)
     (workspace / 'outside-composition.json').write_text(json.dumps(composition), encoding='utf-8')
+    visual_db = workspace / 'visual.db'
+    make_visual_database(visual_db)
+    visual_sha = hashlib.sha256(visual_db.read_bytes()).hexdigest()
     for evidence_file in localization_replay:
         shutil.copyfile(evidence_file, workspace / evidence_file.name)
     replay_args = dict(zip(('database', 'run_identity', 'transcript', 'trajectory', 'references'),
@@ -63,7 +67,7 @@ def test_stdio_tool_round_trip(tmp_path, localization_replay):
         async with stdio_client(config) as (reader,writer), ClientSession(reader,writer) as session:
             await session.initialize()
             entries = {t.name:t for t in (await session.list_tools()).tools}
-            assert len(entries)==14
+            assert len(entries)==15
             assert entries['octomap_inspect'].annotations.readOnlyHint
             assert entries['rtabmap_inspect_database'].annotations.readOnlyHint
             assert entries['rtabmap_inspect_database'].inputSchema['properties']['pose_prior_coverage']['default'] is False
@@ -71,6 +75,7 @@ def test_stdio_tool_round_trip(tmp_path, localization_replay):
             assert entries['rtabmap_audit_constraints'].annotations.readOnlyHint
             assert entries['rtabmap_audit_composition'].annotations.readOnlyHint
             assert entries['rtabmap_audit_localization'].annotations.readOnlyHint
+            assert not entries['rtabmap_mask_visual_recording'].annotations.readOnlyHint
             async def call(name,params,error=False):
                 result=await session.call_tool(name,params)
                 assert result.isError==error, result.content
@@ -91,6 +96,12 @@ def test_stdio_tool_round_trip(tmp_path, localization_replay):
             assert same['same_database_bytes']
             assert not same['optimized_pose_payloads_changed']
             await call('rtabmap_compare_databases', {'before': 'before.db', 'after': 'outside.db'}, error=True)
+            heldout = await call('rtabmap_mask_visual_recording', {
+                'database': 'visual.db', 'expected_sha256': visual_sha, 'map_ids': [0, 2], 'output': 'masked.db',
+            })
+            assert heldout['masked_source_nodes'] == 4
+            assert heldout['retained_calibrated_rgbd_by_map'] == {'3': 1}
+            assert hashlib.sha256(visual_db.read_bytes()).hexdigest() == visual_sha
             review = await call('rtabmap_audit_constraints', {'database': 'measured.db', 'review_json': 'review.json'})
             assert review['all_passed'] and review['regions'][0]['heldout'][0]['independent']
             composition_receipt = await call('rtabmap_audit_composition', {

@@ -22,7 +22,7 @@ _INITIALIZED = re.compile(
 )
 _PROCESSED = re.compile(
     r"^\[(\d+\.\d+)\] Processed (\d+)/(\d+) nodes "
-    r"\[id=(\d+) map=(-?\d+) graph=(\d+) hyp=\d+\]\.\.\. (\d+)ms(?: (Loop|Prox) on (\d+) \[\d+\])?$",
+    r"\[id=(\d+) map=(-?\d+) graph=(\d+) hyp=\d+\]\.\.\. (-?\d+)ms(?: (Loop|Prox) on (\d+) \[\d+\])?$",
     re.MULTILINE,
 )
 _STATES = ("fresh_verified", "odom_propagated", "unacquired", "geometry_failed", "missing_reference")
@@ -172,6 +172,7 @@ def _score(frames, poses, references, database_nodes, limits):
                    longest_contiguous_s=max((row["duration_s"] for row in segments), default=0),
                    longest_contiguous_frames=max((row["frames"] for row in segments), default=0),
                    max_odometry_propagation_age_s=max(propagated_ages, default=None),
+                   negative_native_processing_time_frames=sum(row["processing_ms"] < 0 for row in evidence),
                    unscored_geometry_frames=sum(row["position_error_m"] is None for row in evidence))
     return evidence, segments, summary
 

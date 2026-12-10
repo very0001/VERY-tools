@@ -39,6 +39,7 @@ python3 -m venv .venv
 | `rtabmap_compare_databases` | 用 `before` 和 `after` 对照两个原生库，报告数据库指纹、连通和观测计数差、优化位姿载荷是否变化 |
 | `rtabmap_audit_constraints` | 读取指定数据库的优化位姿，按区域核查实测配准边、拟合残差、独立留出和缺失节点 |
 | `rtabmap_audit_composition` | 读取合图和各原生输入，按节点映射核对 RGB-D、标定、相邻图边、指定过渡区间和跨库边 |
+| `rtabmap_mask_visual_recording` | 在新诊断库中屏蔽指定原生会话的视觉观测和索引，核对原生图与优化位姿 |
 | `rtabmap_audit_localization` | 把单次冷启动回放与实际交付的定位库绑定，核对逐帧位置、错层和无新视觉匹配时长 |
 | `cloud_inspect` | PLY 点数、属性、边界、哈希 |
 | `cloud_fit_landmarks` | 对应点拟合刚体变换，支持留出对照 |

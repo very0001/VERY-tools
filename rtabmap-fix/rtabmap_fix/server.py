@@ -13,6 +13,7 @@ from .localization import audit_localization
 from .octree import inspect_bt,patch_bt,voxelize_cloud
 from .routes import audit_routes
 from .rtab import audit_constraints, compare_databases, inspect_graph
+from .visual_holdout import mask_visual_recording
 
 XYZ = tuple[float,float,float]
 Box = tuple[XYZ,XYZ]
@@ -64,6 +65,14 @@ def build_server(root: Path):
     def rtabmap_audit_composition(database: str, composition_json: str) -> dict[str, Any]:
         """Audit a merged native RGB-D database against exact input databases and the original-to-native node mapping. Check mapped RGB-D payloads, cached coverage and observation gaps in each required capture window, retained neighbor links, and measured cross-section links. Does not prove visual correspondence or localization."""
         return audit_composition(path(database), json_read(path(composition_json)), path)
+
+    @mcp.tool(annotations=Write)
+    def rtabmap_mask_visual_recording(
+        database: str, expected_sha256: Annotated[str, Field(pattern="^[a-f0-9]{64}$")],
+        map_ids: Annotated[list[int], Field(min_length=1, max_length=100)], output: str,
+    ) -> dict[str, Any]:
+        """Create a separate RTAB-Map RGB-D diagnostic database. Clear visual observations and descriptors from all native map IDs of the query recording, prune its unused words, and verify native nodes, links and optimized poses are unchanged. Use the new file for offline RGB-D comparisons."""
+        return mask_visual_recording(path(database), expected_sha256, map_ids, path(output, True))
 
     @mcp.tool(annotations=Read)
     def rtabmap_audit_localization(

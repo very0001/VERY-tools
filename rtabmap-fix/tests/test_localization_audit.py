@@ -87,6 +87,17 @@ def test_refuses_identity_that_names_different_database_bytes(replay):
         audit(replay)
 
 
+def test_signed_native_processing_time_keeps_sensor_frame_continuity(replay):
+    baseline = audit(replay)
+    transcript = replay[2]
+    transcript.write_text(transcript.read_text().replace('15ms Loop on 50', '-917ms Loop on 50', 1))
+    result = audit(replay)
+    assert result["frames"][1]["processing_ms"] == -917
+    assert result["summary"]["negative_native_processing_time_frames"] == 1
+    assert result["summary"]["counts"] == baseline["summary"]["counts"]
+    assert result["contiguous_segments"] == baseline["contiguous_segments"]
+
+
 def test_refuses_g2o_with_unmatched_query_node(replay):
     replay[3].write_text(replay[3].read_text().replace("QUAT 91 ", "QUAT 999 "))
     with pytest.raises(ValueError, match="node IDs"):
