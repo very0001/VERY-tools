@@ -71,7 +71,7 @@ def build_server(root: Path):
         database: str, expected_sha256: Annotated[str, Field(pattern="^[a-f0-9]{64}$")],
         map_ids: Annotated[list[int], Field(min_length=1, max_length=100)], output: str,
     ) -> dict[str, Any]:
-        """Create a separate RTAB-Map RGB-D diagnostic database. Clear visual observations and descriptors from all native map IDs of the query recording, prune its unused words, and verify native nodes, links and optimized poses are unchanged. Use the new file for offline RGB-D comparisons."""
+        """Create a separate RTAB-Map RGB-D diagnostic database. Clear visual observations and descriptors from all native map IDs of the query recording, prune its unused words, and verify native nodes, links and optimized poses are unchanged. Report any original fitting or map-derived reference when using this visual holdout for offline comparisons."""
         return mask_visual_recording(path(database), expected_sha256, map_ids, path(output, True))
 
     @mcp.tool(annotations=Read)
@@ -81,7 +81,7 @@ def build_server(root: Path):
         max_vertical_error_m: Annotated[float, Field(gt=0)],
         max_frame_gap_s: Annotated[float, Field(gt=0)],
     ) -> dict[str, Any]:
-        """Audit one offline RTAB-Map reprocess run against the exact native database SHA-256 and timestamped XYZ references. Report verified visual loops, estimates carried from prior matches, position or height failures, unacquired frames, and unscored frames. For comparisons, use the same reference source and limits, selecting timestamps processed by each run. Use separate timestamp-aligned ROS telemetry for subscription readiness, initial map correction, graph decisions, and cached-loop age."""
+        """Audit one offline RTAB-Map reprocess run against the exact native database SHA-256 and supplied timestamped XYZ references. Report verified visual loops, estimates carried from prior matches, position or height failures, unacquired frames, and unscored frames. Compare common timestamps with the same reference and limits. If a query recording contributed to the map or reference, retain the full replay and report scores around shared fit times separately. Keep repeated runs and their first-match times. Use separate timestamp-aligned ROS telemetry for subscription readiness, initial map correction, graph decisions, and cached-loop age."""
         return audit_localization(
             path(database), path(run_identity), path(transcript), path(trajectory), path(references),
             max_position_error_m=max_position_error_m,
