@@ -10,7 +10,7 @@ from .cloud import fit_landmarks,inspect_cloud,merge_cloud,move_cloud,remove_clo
 from .common import json_read,write_json
 from .octree import inspect_bt,patch_bt,voxelize_cloud
 from .routes import audit_routes
-from .rtab import inspect_graph
+from .rtab import compare_databases, inspect_graph
 
 XYZ = tuple[float,float,float]
 Box = tuple[XYZ,XYZ]
@@ -44,8 +44,13 @@ def build_server(root: Path):
 
     @mcp.tool(annotations=Read)
     def rtabmap_inspect_database(database: str, pair: tuple[int,int] | None=None) -> dict[str,Any]:
-        """Read RTAB-Map SQLite session/link counts, positive-node connectivity, and optional direct node-pair links."""
+        """Read RTAB-Map graph connectivity, stored sensor and feature coverage, pose cache fingerprints, and optional pair links."""
         return inspect_graph(path(database),pair)
+
+    @mcp.tool(annotations=Read)
+    def rtabmap_compare_databases(before: str, after: str) -> dict[str, Any]:
+        """Compare finalized RTAB-Map files, aggregate graph and observation counts, and stored pose cache bytes. Node IDs can be remapped between files. Use separate localization and route checks."""
+        return compare_databases(path(before), path(after))
 
     @mcp.tool(annotations=Read)
     def cloud_inspect(ply: str) -> dict[str,Any]:

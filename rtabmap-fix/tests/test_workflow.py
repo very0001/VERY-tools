@@ -82,4 +82,46 @@ def test_rtab_graph_read_only_and_sessions(tmp_path):
     assert got['sessions']=={'0':1,'1':2}
     assert got['pair']['links']==[{'from':1,'to':2,'type':1}]
     assert got['links_to_missing_nodes']==1
+    assert got['observations']['nodes_with_rgbd_calibration'] is None
+    assert got['optimized_pose_cache']['status'] == 'unavailable'
     assert db.read_bytes()==before
+
+
+def test_rtab_graph_native_observations_and_pose_cache(tmp_path):
+    db = tmp_path / 'native.db'
+    with sqlite3.connect(db) as con:
+        con.executescript("""
+            CREATE TABLE Node(id INTEGER PRIMARY KEY, map_id INTEGER);
+            CREATE TABLE Link(from_id INTEGER, to_id INTEGER, type INTEGER);
+            CREATE TABLE Data(id INTEGER PRIMARY KEY, image BLOB, depth BLOB,
+                              calibration BLOB, scan BLOB);
+            CREATE TABLE Feature(node_id INTEGER);
+            CREATE TABLE Admin(version TEXT, opt_ids BLOB, opt_poses BLOB);
+            INSERT INTO Node VALUES (1,0),(2,0),(3,1),(-1,0);
+            INSERT INTO Link VALUES (1,2,0),(2,-1,8);
+            INSERT INTO Data VALUES (1,x'11',x'22',x'33',NULL),
+                                   (2,x'11',x'',x'33',x'44'),
+                                   (-1,x'11',x'22',x'33',x'44'),
+                                   (99,x'11',x'22',x'33',x'44');
+            INSERT INTO Feature VALUES (1),(1),(2),(-1),(99);
+            INSERT INTO Admin VALUES ('0.22.0',x'61',x'62');
+        """)
+    original = db.read_bytes()
+    result = inspect_graph(db)
+    assert result['observations'] == {
+        'positive_nodes': 3,
+        'nodes_with_data': 2,
+        'nodes_with_image': 2,
+        'nodes_with_depth': 1,
+        'nodes_with_calibration': 2,
+        'nodes_with_rgbd_calibration': 1,
+        'nodes_with_scan': 1,
+        'nodes_with_features': 2,
+    }
+    assert result['optimized_pose_cache'] == {
+        'status': 'present',
+        'id_payload_sha256': hashlib.sha256(b'a').hexdigest(),
+        'pose_payload_sha256': hashlib.sha256(b'b').hexdigest(),
+    }
+    assert result['database_sha256'] == hashlib.sha256(original).hexdigest()
+    assert db.read_bytes() == original

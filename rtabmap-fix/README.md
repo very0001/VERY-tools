@@ -1,6 +1,8 @@
 # RTAB-Map Fix
 
-`rtabmap-fix/` 提供可安装的本地 MCP 和一份 Agent Skill。工作流覆盖多会话回环诊断、底图加补片、局部校直和重影清理、OctoMap 门洞与踏面修订、指定楼梯的离线路线验收。适用于新场景，输入由任务提供。
+`rtabmap-fix/` 提供可安装的本地 MCP 和一份 Agent Skill。使用 [点云编辑工作台](https://github.com/very0001/VERY-ROS2-Web) 审核回环、优化位姿、另存局部或整图原生库，再用 MCP 检查实际文件、几何和路线证据。每个分区终版与合并整图的主交付件均为修好的原生 RTAB-Map `.db`。点云与规划图作为同版配套产物。
+
+[工作台实操](references/workbench.md) 覆盖参考库管理、整图与指定两段回环、优化前后数据库、局部原生库、双库联合和逐次补录。门洞、楼层、阈值、选段和定位规划环境根据每次任务的观测与现场确定。
 
 ## 安装与接入
 
@@ -31,7 +33,8 @@ python3 -m venv .venv
 
 | 工具 | 输入和产出 |
 | --- | --- |
-| `rtabmap_inspect_database` | 查看 RTAB-Map SQLite 会话、正节点连通、候选节点对及边类型。原生回环估计和优化由匹配版本的 RTAB-Map 执行 |
+| `rtabmap_inspect_database` | 只读检查原生 RTAB-Map SQLite 会话、正节点连通、候选节点对、观测覆盖及优化位姿载荷指纹 |
+| `rtabmap_compare_databases` | 用 `before` 和 `after` 对照两个原生库，报告数据库指纹、连通和观测计数差、优化位姿载荷是否变化 |
 | `cloud_inspect` | PLY 点数、属性、边界、哈希 |
 | `cloud_fit_landmarks` | 对应点拟合刚体变换，支持留出对照 |
 | `cloud_supplement` | 在基准坐标系给定的缺失区内选择补片，保护指定区域，预览双向重叠残差及去重结果，或写新 PLY |
@@ -43,6 +46,10 @@ python3 -m venv .venv
 | `navigation_audit` | 校对地图和参数哈希、起终点、按顺序经过的三维门区、禁区和步长 |
 
 PLY 接受 vertex-only v1.0 ASCII 或二进制标量属性，支持 RGB 等逐点属性。两份 PLY 用同一属性结构。输出为二进制小端 PLY，编辑坐标需要浮点属性。OctoMap 工具支持 `OcTree .bt`，使用米及有符号最细网格键。`.ot` 概率树、彩色八叉树和闭环图优化使用相应原生工具。
+
+### 对照优化前后的数据库
+
+把工作台下载的两份已关闭的数据库放在 MCP 的 `--root` 内，保留下载时的配准记录及成果版本。调用 `rtabmap_compare_databases`，例如传 `{"before":"base.db","after":"final.db"}`。`same_database_bytes` 对照主库和可用的非空 WAL 指纹。`delta` 为后库减前库。`observations` 的计数以正节点为单位，报告 RGB、深度、标定、扫描和特征字段的覆盖，旧架构不支持的项目返回 `null`。`optimized_pose_payloads_changed` 对照序列化 ID 与位姿载荷。载荷指纹用于追踪版本，实际几何和相机观测要在 RTAB-Map 中回读。合图重映射节点时，用成果报告中的节点映射建立对应关系。独立定位、离线规划及现场通行各自保存验收结果。
 
 ## 从空工作目录运行样例
 
@@ -104,4 +111,4 @@ Jie 3D 安装可用 `ros2 pkg prefix octo_planner` 定位二进制。目标构�
 .venv/bin/python -m pytest -q
 ```
 
-本目录包含合成验收数据生成器和试验代码，可在其他环境复跑。地图修复方法见 [点云与定位库](references/rtabmap.md) 和 [OctoMap 与跨层验收](references/octomap.md)。实现使用 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) 和 [Agent Skills 文件规范](https://agentskills.io/specification)。
+本目录包含合成验收数据生成器和试验代码，可在其他环境复跑。另见 [工作台操作和验收](references/workbench.md)、[点云与定位库](references/rtabmap.md) 和 [OctoMap 与跨层验收](references/octomap.md)。实现使用 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) 和 [Agent Skills 文件规范](https://agentskills.io/specification)。

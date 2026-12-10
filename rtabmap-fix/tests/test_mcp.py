@@ -1,5 +1,7 @@
 import asyncio
 from pathlib import Path
+import shutil
+import sqlite3
 import sys
 
 from mcp import ClientSession,StdioServerParameters
@@ -14,6 +16,22 @@ def test_stdio_tool_round_trip(tmp_path):
     generate(workspace)
     (workspace/'outside.ply').symlink_to(tmp_path/'outside.ply')
     (tmp_path/'outside.ply').write_bytes((workspace/'base.ply').read_bytes())
+    before_db = workspace / 'before.db'
+    after_db = workspace / 'after.db'
+    with sqlite3.connect(before_db) as con:
+        con.executescript("""
+            CREATE TABLE Node(id INTEGER PRIMARY KEY, map_id INTEGER);
+            CREATE TABLE Link(from_id INTEGER, to_id INTEGER, type INTEGER);
+            CREATE TABLE Admin(version TEXT, opt_ids BLOB, opt_poses BLOB);
+            INSERT INTO Node VALUES (1,0),(2,0);
+            INSERT INTO Admin VALUES ('0.22.0',x'61',x'62');
+        """)
+    shutil.copyfile(before_db, after_db)
+    with sqlite3.connect(after_db) as con:
+        con.executescript("UPDATE Admin SET opt_poses=x'63'; INSERT INTO Link VALUES (1,2,0);")
+    (workspace / 'outside.db').symlink_to(tmp_path / 'outside.db')
+    shutil.copyfile(before_db, tmp_path / 'outside.db')
+    input_bytes = (before_db.read_bytes(), after_db.read_bytes())
     project=Path(__file__).resolve().parents[1]
 
     async def run():
@@ -22,12 +40,26 @@ def test_stdio_tool_round_trip(tmp_path):
         async with stdio_client(config) as (reader,writer), ClientSession(reader,writer) as session:
             await session.initialize()
             entries = {t.name:t for t in (await session.list_tools()).tools}
-            assert len(entries)==10
+            assert len(entries)==11
             assert entries['octomap_inspect'].annotations.readOnlyHint
+            assert entries['rtabmap_compare_databases'].annotations.readOnlyHint
             async def call(name,params,error=False):
                 result=await session.call_tool(name,params)
                 assert result.isError==error, result.content
                 return result.structuredContent
+
+            database = await call('rtabmap_inspect_database', {'database': 'before.db'})
+            assert database['optimized_pose_cache']['status'] == 'present'
+            diff = await call('rtabmap_compare_databases', {'before': 'before.db', 'after': 'after.db'})
+            assert diff['before'] == database
+            assert diff['delta']['links'] == 1
+            assert diff['delta']['observations']['nodes_with_rgbd_calibration'] is None
+            assert not diff['same_database_bytes']
+            assert diff['optimized_pose_payloads_changed']
+            same = await call('rtabmap_compare_databases', {'before': 'before.db', 'after': 'before.db'})
+            assert same['same_database_bytes']
+            assert not same['optimized_pose_payloads_changed']
+            await call('rtabmap_compare_databases', {'before': 'before.db', 'after': 'outside.db'}, error=True)
 
             cloud_args=json_read(workspace/'cloud-input.json')
             preview=await call('cloud_supplement',cloud_args)
@@ -49,3 +81,4 @@ def test_stdio_tool_round_trip(tmp_path):
                 assert audit['all_passed']==success
 
     asyncio.run(asyncio.wait_for(run(), 20))
+    assert (before_db.read_bytes(), after_db.read_bytes()) == input_bytes

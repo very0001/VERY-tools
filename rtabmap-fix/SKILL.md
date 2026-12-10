@@ -1,20 +1,28 @@
 ---
 name: rtabmap-fix
-description: Use when repairing or merging RTAB-Map RGB-D sessions and PLY maps, investigating missed loop closures, cleaning ghost surfaces, correcting bent corridors, or restoring missing traversability at doors, landings and stairs in an OctoMap.
-compatibility: Local files. Optional rtabmap_fix_mcp uses Python 3.10+. Native database edits require the matching RTAB-Map tools. Live offline capture requires a compatible Jie 3D ROS 2 installation.
+description: Use when repairing or merging RTAB-Map RGB-D databases, reviewing loop closures, extending a fixed base map, or preparing repaired native databases for localization and navigation. Covers the Very map editor, PLY cleanup, and OctoMap door and stair validation.
+compatibility: The point-cloud workbench or matching RTAB-Map tools for native edits. Optional local MCP uses Python 3.10+. Route capture requires a compatible Jie 3D ROS 2 installation.
 ---
 
 # 修复 RTAB-Map 与 OctoMap
 
 ## 开始前
 
-1. 确认交付目标是视觉点云、原生定位库、规划图，还是三者。收集现有底图、录包或源库、会话与楼层关系、相机标定和位姿、地图坐标系、实际入口与门状态、规划器及参数。对比最近一次验收的具体版本。
+1. 地图数据库修订的主交付件是修好的原生 RTAB-Map `.db`。每个分区终版和合并整图都要保留关键帧、RGB-D、标定、特征、图约束和修订后的位姿。PLY、定位副本、规划地图和报告随版本归档。用户明确只做视觉清理时，记录成果的几何范围及父库。
 2. 保留原始文件和已经确认的几何。记录输入 SHA-256、坐标变换方向、单位及版本，生成独立候选。在实时建图库停止写入后取一致快照。源数据库包含 SQLite WAL 时，用 SQLite backup API 获取副本。
 3. 把用户说的结构当作先验，与 RGB-D、位姿、楼层标高和真实门洞核对。先复现问题，比较小幅修改前后。把不足以判断的门洞、缺测和低纹理列入待复核。
 
+## 从分区原库到整图数据库
+
+1. 按 [工作台操作和验收](references/workbench.md) 在「管理参考库」添加源库或已保存的原生成果。在「回环修正 → 审核关键帧」查找全图回环。需要集中查楼梯、走廊或绕行回到同处时，在同页指定两个不重叠的时间范围，逐对照原帧审核。
+2. 优先确认从同一地点得到的 RGB-D 约束。用已接受回环优化整图，在相同视角核查优化前后的整图及独立留出。分别下载记录的输入库和已另存的优化后库，从实际验收结果中选择分区终版。
+3. 局部配准有效时，按工作台复核结果决定另存父图位姿版或导出独立局部 RTAB 库。独立局部库按补录处理，接图前核对共同观测与出入口。保留小片段视觉候选的原生修订状态。
+4. 用稳定、覆盖充分的分区保持参考坐标。其余分区逐个通过「补录接入」保存原生库，或用「联合两张地图」调整两个待整合的库。为拟合和独立复核使用不同锚点，核对预期分区及接缝实际已经进入成果。
+5. 用 `rtabmap_compare_databases` 对照前后版本，检查连通、RGB-D、标定和位姿载荷。合图按节点映射查源观测。用目标定位器和规划器独立验收同版产物，再记录实际通行结论。工作台执行审核、优化和保存，MCP 检查本地文件与验收证据。
+
 ## RTAB-Map 与彩色 PLY
 
-- **回环或同地点重影**。用 `rtabmap_inspect_database` 查看会话、正节点连通和候选节点对，结合原帧识别楼层与方向。先确认门框、墙角等对应，然后检查估计变换、深度几何和优化残差。只有经过原生图优化、重新导出和回放定位，才能确认回环修复。相似楼层和平行长走廊容易产生假匹配。
+- **回环或同地点重影**。工作台搜索和验证回环候选。用 `rtabmap_inspect_database` 查看会话、正节点连通及指定节点对已有的图边，结合原帧识别楼层与方向。先确认门框、墙角等对应，然后检查估计变换、深度几何和优化残差。只有经过原生图优化、重新导出和回放定位，才能确认回环修复。相似楼层和平行长走廊容易产生假匹配。
 - **有好底图，只补缺口**。先按楼层和连续观测裁出补片。用 `cloud_fit_landmarks` 建立补录到基准的变换。用保留对应点和 `cloud_supplement` 的双向重叠残差检查是否错层、错墙。重叠段用于配准，写入范围限制在缺失区，门框、扶手、原有墙面纳入保护区。保留近重复过滤后的候选和填补数量。
 - **弯墙或错误起始几何**。以跨接缝的墙线、门框和现场直角校验。用 `cloud_move_region` 小范围刚性调位，复核连接处和墙距。对重影和悬浮点，可用 `cloud_remove_regions` 预览命中并保护相邻真实结构。涉及 RTAB 定位必须同步对应图节点的位姿、地面层和导航派生物，再重新回读验证。
 - 需要 native 导入、回环和多会话定位时，按 [点云与定位库](references/rtabmap.md) 使用与原库相符的 RTAB-Map 工具。PLY 的拼接、拟合或清理只提供几何证据。
