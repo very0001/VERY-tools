@@ -49,7 +49,7 @@ python3 -m venv .venv
 | `octomap_apply_patch` | 逐体素、带原图哈希和证据的三态编辑，回读核对完整差值。省略 `output` 时预览 |
 | `navigation_audit` | 校对地图和参数哈希、起终点、按顺序经过的三维门区、禁区和步长 |
 
-PLY 接受 vertex-only v1.0 ASCII 或二进制标量属性，支持 RGB 等逐点属性。两份 PLY 用同一属性结构。输出为二进制小端 PLY，编辑坐标需要浮点属性。OctoMap 工具支持 `OcTree .bt`，使用米及有符号最细网格键。`.ot` 概率树、彩色八叉树和闭环图优化使用相应原生工具。
+PLY 接受 vertex-only v1.0 ASCII 或二进制标量属性，支持 RGB 等逐点属性。两份 PLY 用同一属性结构。输出为二进制小端 PLY，编辑坐标需要浮点属性。OctoMap 工具支持 `OcTree` 和 `ColorOcTree` 二进制 `.bt` 的占据数据，使用米及有符号最细网格键。需要完整概率或颜色的 `.ot` 文件以及回环图优化使用相应原生工具。
 
 ### 对照优化前后的数据库
 
@@ -114,7 +114,7 @@ python3 -m rtabmap_fix.jie3d_capture \
   --domain 162
 ```
 
-Jie 3D 安装可用 `ros2 pkg prefix octo_planner` 定位二进制。目标构建需要发布对应坐标系的可通行层 Marker，、提供 `/jie_path_node/get_meta`，并用 Path 的 header 保留同一次 PointStamped 请求时间戳，相关话题须兼容 transient-local QoS。目标规划器的原始回包包含二进制摘要与每条请求状态，应随验收报告归档。
+Jie 3D 安装可用 `ros2 pkg prefix octo_planner` 定位二进制。目标构建需要发布对应坐标系的可通行层 Marker、提供 `/jie_path_node/get_meta`，并用 Path 的 header 保留同一次 PointStamped 请求时间戳，相关话题须兼容 transient-local QoS。捕获器会以 `OcTree` ROS 消息发布两种 `.bt` 共有的占据数据，并将输入文件原始 SHA-256 记入回包。目标规划器的原始回包包含二进制摘要与每条请求状态，应随验收报告归档。
 
 其他规划器可由自己的适配器提供相同回包结构。按实际运行的地图和参数计算 SHA-256，记录 `frame`、`planner`、`map_sha256`、`config_sha256` 与 `routes`。每个路线 ID 对应原始 XYZ 数组，失败用空列表或 null。审计检查导出的路线几何和输入一致性，碰撞与脚下支撑由目标规划器检查，冷启动定位与现场通行另留证。
 

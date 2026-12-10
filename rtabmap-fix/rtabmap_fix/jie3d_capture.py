@@ -99,6 +99,7 @@ def capture(args):
                 msg.header.frame_id = frame
                 msg.header.stamp = node.get_clock().now().to_msg()
                 msg.binary = True
+                # Both validated .bt tree IDs have the same binary occupancy payload for the planner.
                 msg.id = 'OcTree'
                 msg.resolution = resolution
                 # The binary payload may contain newline bytes. Split at the header delimiter once.

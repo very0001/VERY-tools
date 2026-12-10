@@ -56,8 +56,9 @@ class Octree:
             raise ValueError('Expected a binary OctoMap OcTree .bt file')
         header = dict(line.split(maxsplit=1) for line in data[:marker.start()].splitlines()
                       if line and not line.startswith(b'#') and len(line.split(maxsplit=1))==2)
-        if header.get(b'id')!=b'OcTree' or b'res' not in header or b'size' not in header:
-            raise ValueError('Unsupported .bt header. Export an OcTree in binary format')
+        # Binary ColorOcTree uses the same occupancy encoding. Color fields are stored in full .ot trees.
+        if header.get(b'id') not in (b'OcTree', b'ColorOcTree') or b'res' not in header or b'size' not in header:
+            raise ValueError('Unsupported .bt header. Export an OcTree or ColorOcTree in binary format')
         resolution = float(header[b'res'])
         total = int(header[b'size'])
         pos = marker.end()
