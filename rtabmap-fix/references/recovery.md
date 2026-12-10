@@ -48,6 +48,20 @@
 
 ### 连续定位回放的输入和读法
 
+若只需复制长录包中的部分路线，可在加载 ROS 2 环境的机器上使用原生 SQLite 录包提取命令。按原始录包的相对秒数指定左闭右开的时间窗，给相机、IMU 和位姿初始化留出预热。列出本次定位实际用到的所有话题。若原包的静态 TF 出现在窗口之前，可作为片段开头的预置消息保留。预置只改输出录包的接收时间，消息内时间戳和原始载荷保持原样。定位端以 `clip_receipt.json` 中的 `source_start_ns` 换算原始录制时间，以新包开始时间决定播放偏移。按实际需要补入其他标定、IMU 或验证话题。
+
+```bash
+source /opt/ros/humble/setup.bash
+python3 -m rtabmap_fix.bag_clip \
+  --source /ABS/original-bag --output /ABS/new-route-clip --recording-id route-recording \
+  --start 12 --end 61 \
+  --topic /camera/color/image_raw --topic /camera/aligned_depth_to_color/image_raw \
+  --topic /camera/color/camera_info --topic /imu/data \
+  --topic /tf_static --prepend /tf_static
+```
+
+该命令适用于未压缩的 ROS 2 SQLite 录包。校验原始接收时间、序列化数据和话题 QoS 的读回，并在回执记录传输所需的文件 SHA-256、源时间和输出时间。截取样本仍须用目标定位器验证初始化、时间同步和后续轨迹。
+
 对门洞、长走廊和换层段保留完整经过，各段单独冷启动。另一次实录可以检验光照、视角和人流变化。若只能从原录制抽取未入图的帧，核对相机时间戳和原图排除近重复，并在报告中注明来源。准备各时刻独立测得的同坐标系 XYZ。用同录制的近时刻位姿作对照时，记录时间差和参考误差。无可核对位置时把该帧参考留空。
 
 对跨楼层双向路线，分别记录上行和下行的入口、过渡、落地后的参考，以及各阶段在原库和成果库中保留的关键帧数量。换候选库复验时复用同一批观测和评分参考，并重新检查新增入图帧与留出集的时间间隔。报告分开统计定位输出、原生匹配、经位置和高度复核的匹配，以及缺少参考的输出。只有局部截图、独立单帧或几秒片段时，按实际覆盖时间记证。
